@@ -131,7 +131,16 @@ on top of upstream v8.1.28 (`d5c7cba21`). The installed and running binary both
 have SHA-256 `0a571788466b3bcbcf057e7f5865ea0717366e9c4eee18136b43922e5beb4468`.
 The previous binary, configuration, dashboard and credential-file snapshots are
 preserved privately under
-`~/.cli-proxy-api/backups/before-v8.1.28-20261216T084233Z/`.
+`~/.local/state/cliproxyapi/backups/before-v8.1.28-20261216T084233Z/`.
+
+Keep credential backups outside the configured auth directory, including all of
+its subdirectories: the token store recursively loads `.json` files. The first
+deployment mistakenly put four credential snapshots under
+`~/.cli-proxy-api/backups/`, creating four duplicate runtime accounts even though
+the watcher startup summary reported four top-level files. After the dashboard
+exposed the eight entries, the backup bundle was moved to the external path
+above and the service restarted. Exactly four JSON files remain under the auth
+root recursively; the original four credential files are byte-for-byte unchanged.
 
 Deployment used atomic binary/dashboard replacement with automatic rollback on
 failed health or catalog validation. The updated dashboard matches
@@ -264,6 +273,10 @@ install -m755 /tmp/opencode/cli-proxy-api-reset-first ~/.local/bin/cli-proxy-api
 mv -f ~/.local/bin/cli-proxy-api-reset-first.new ~/.local/bin/cli-proxy-api-reset-first
 systemctl --user restart cli-proxy-api
 ```
+
+If also backing up credential JSON files, use a private directory under
+`~/.local/state/cliproxyapi/backups/`, never a child of the configured auth root.
+Check the recursive credential count as well as health and models after restart.
 
 To return to the packaged binary, first change `routing.strategy` back to
 `round-robin` in `~/.cli-proxy-api/config.yaml`, then remove only the

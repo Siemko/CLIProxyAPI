@@ -265,9 +265,25 @@ was retained. All remaining local Antigravity support was then removed at the
 user's request, including the custom dashboard integration. Antigravity provider
 source and tests now match the upstream tag.
 
-The server builds with Go 1.26.12 and all 8 dashboard checks pass, including a
-check that unsupported providers receive no custom live-quota probes. No runtime
-configuration, installed binary, installed dashboard, or service was changed.
+The server builds with Go 1.26.12. Custom routing, reset parsing, selector setup,
+management strategy normalization and non-weighted pinning tests pass 10 runs
+with the race detector. `go vet` passes for SDK auth, routing/service, config and
+management packages. All 8 dashboard checks pass, including a check that
+unsupported providers receive no custom live-quota probes.
+
+The full `GOMAXPROCS=4 go test -p 1 ./...` suite is not green: both attempts
+failed only in `internal/api/handlers/management/oauth_session_proxy_test.go`,
+with different tests observing two unexpected direct HTTP requests. The first
+failure, `TestStartOAuthV8ProxyFailuresDoNotFallbackDirectAndRedactCredentials`,
+passes in isolation; the separate Antigravity project-discovery proxy test also
+passes 10 isolated runs. An unmodified v8.1.28 worktree passed two separate
+management-package runs and failed a third in the parallel-session proxy test
+with unexpected proxy request counts. All other packages passed in the full
+suite. No upstream OAuth implementation or tests were changed to hide these
+intermittent failures.
+
+No runtime configuration, installed binary, installed dashboard, or service was
+changed. This branch is a source update, not a deployment.
 
 2026-11-27 v8.1.8 upgrade (319 upstream commits after v8.0.80): all custom
 commits applied; one conflict in `sdk/auth/antigravity_models.go`, where the

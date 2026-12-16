@@ -118,14 +118,31 @@ regression tests, OpenCode namespace workaround example/test, and dashboard
 Antigravity quota integration have been removed. Generic credential rendering
 and any upstream-advertised management capabilities remain available.
 
-This source update does not deploy the binary or dashboard, restart the service,
-or edit private runtime configuration. Any previously installed compatibility
-rules remain until explicitly removed during a separate deployment. The older
-deployment and validation records below describe those historical builds.
+The subsequent 2026-12-16 deployment installed the updated binary and dashboard
+and removed the old `tools.opencode.` replacement block from private runtime
+configuration. Antigravity now uses upstream behavior without that local rule.
+The older deployment and validation records below describe historical builds.
 
 ## Local installation
 
-The 2026-11-27 upstream update is deployed as
+The 2026-12-16 upstream update is deployed as
+`8.1.28-soonest-reset-first-improved`, built with Go 1.26.12 from `6880282bb`
+on top of upstream v8.1.28 (`d5c7cba21`). The installed and running binary both
+have SHA-256 `0a571788466b3bcbcf057e7f5865ea0717366e9c4eee18136b43922e5beb4468`.
+The previous binary, configuration, dashboard and credential-file snapshots are
+preserved privately under
+`~/.cli-proxy-api/backups/before-v8.1.28-20261216T084233Z/`.
+
+Deployment used atomic binary/dashboard replacement with automatic rollback on
+failed health or catalog validation. The updated dashboard matches
+`assets/management-custom.html` byte-for-byte, with SHA-256
+`79df10d747ea567bb93fb094acee8b2e57aa60755cf8c8153a00bd46cf1508f1`.
+The only semantic configuration change was removal of the old Antigravity
+namespace-replacement block. Soonest-reset-first routing, one-hour affinity and
+panel auto-update protection remain enabled. The service override and
+package-managed binary were not changed.
+
+The previous 2026-11-27 upstream update was deployed as
 `8.1.8-soonest-reset-first-improved`, built with Go 1.26.11 from `4b118c7e`
 on top of upstream v8.1.8 (`dbe641f2`). The installed and running binary both
 have SHA-256 `40d256933a08fa30ded5ec4af81f579dbe59895ba7690b5265e099e6c0ed9d92`.
@@ -199,7 +216,7 @@ The previous 2026-11-04 improvements were deployed as
 The pre-upgrade binary is preserved as
 `~/.local/bin/cli-proxy-api-reset-first.before-quota-improvements-20261104-160635-543514`.
 
-Installed build source: `~/Projects/CLIProxyAPI`, branch `soonest-reset-first-v8.1.8`
+Installed build source: `~/Projects/CLIProxyAPI`, branch `soonest-reset-first-v8.1.28`
 (the routing addition and subsequent improvements on top of the upstream tag;
 the v8.0.43 version is on branch `soonest-reset-first`).
 The previous binary is kept as `~/.local/bin/cli-proxy-api-reset-first.v8.0.43`.
@@ -258,6 +275,15 @@ The pre-activation configuration is backed up at
 
 ## Validation
 
+2026-12-16 v8.1.28 deployment: the candidate's config loader accepted a private
+configuration copy and made no unrelated semantic changes. The restarted user
+service is active with zero automatic restarts, loads all 4 credential files,
+and reports the expected version and source commit. Startup logs contain no
+warnings or errors. The running executable matches the validated candidate.
+`/healthz`, authenticated `/v1/models` and the updated `/management.html` return
+HTTP 200; all 41 pre-upgrade model IDs remain available. Unauthenticated
+`/v1/models` returns HTTP 401. No generation request was used for validation.
+
 2026-12-16 v8.1.28 source update (327 upstream commits after v8.1.8): replayed
 the custom history onto the latest stable upstream tag. The old disabled-model
 skip conflicted with upstream's catalog denial handling; upstream's implementation
@@ -282,8 +308,8 @@ with unexpected proxy request counts. All other packages passed in the full
 suite. No upstream OAuth implementation or tests were changed to hide these
 intermittent failures.
 
-No runtime configuration, installed binary, installed dashboard, or service was
-changed. This branch is a source update, not a deployment.
+The initial source update did not change runtime files or restart the service;
+the separately requested deployment is recorded above.
 
 2026-11-27 v8.1.8 upgrade (319 upstream commits after v8.0.80): all custom
 commits applied; one conflict in `sdk/auth/antigravity_models.go`, where the

@@ -252,7 +252,7 @@ table.compact th:last-child, table.compact td:last-child { padding-right: 16px; 
 /* provider colors */
 .pv-claude { --pc: var(--c-peach); }
 .pv-codex, .pv-openai { --pc: var(--c-teal); }
-.pv-gemini, .pv-gemini-cli, .pv-vertex, .pv-aistudio, .pv-antigravity { --pc: var(--c-blue); }
+.pv-gemini, .pv-gemini-cli, .pv-vertex, .pv-aistudio { --pc: var(--c-blue); }
 .pv-xai { --pc: var(--c-lavender); }
 .pv-other { --pc: var(--c-overlay1); }
 
@@ -990,7 +990,7 @@ function passiveQuotaInfo(file) {
 // Same read-only usage endpoints the official clients use; they do not consume quota.
 function canLiveQuota(f) {
   const p = String(f.provider || f.type || '').toLowerCase();
-  return ['claude', 'codex', 'antigravity'].includes(p) && !f.disabled && !!f.auth_index;
+  return ['claude', 'codex'].includes(p) && !f.disabled && !!f.auth_index;
 }
 async function fetchLiveQuota(f) {
   const prov = String(f.provider || f.type || '').toLowerCase();
@@ -1004,13 +1004,6 @@ async function fetchLiveQuota(f) {
     const acct = f.id_token && f.id_token.chatgpt_account_id;
     if (acct) header['Chatgpt-Account-Id'] = acct;
     req = { url: 'https://chatgpt.com/backend-api/wham/usage', header };
-  } else if (prov === 'antigravity') {
-    req = {
-      method: 'POST', url: 'https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels',
-      header: { Authorization: 'Bearer $TOKEN$', 'Content-Type': 'application/json',
-        'User-Agent': 'antigravity/hub/2.29.0 (aidev_client; os_type=darwin; arch=arm64; cl=1013060670)' },
-      data: JSON.stringify({ project: f.project_id || '' }),
-    };
   } else return;
   const r = await api('/api-call', { method: 'POST', body: { auth_index: f.auth_index, method: 'GET', ...req } });
   const code = r && r.status_code;
@@ -1021,8 +1014,7 @@ async function fetchLiveQuota(f) {
     throw new Error(`upstream HTTP ${code || '?'}${msg ? ': ' + (typeof msg === 'string' ? msg : JSON.stringify(msg)) : ''}`);
   }
   if (!body || typeof body !== 'object') throw new Error('unexpected response from upstream');
-  return prov === 'claude' ? parseClaudeUsage(body)
-    : prov === 'antigravity' ? parseAntigravityUsage(body) : parseCodexUsage(body);
+  return prov === 'claude' ? parseClaudeUsage(body) : parseCodexUsage(body);
 }
 function parseClaudeUsage(b) {
   const names = { five_hour: '5-hour', seven_day: 'Weekly', seven_day_opus: 'Weekly · Opus', seven_day_sonnet: 'Weekly · Sonnet',
@@ -1095,29 +1087,6 @@ function parseCodexUsage(b) {
     status: b.rate_limit && (b.rate_limit.limit_reached || b.rate_limit.allowed === false) ? 'rejected' : 'allowed',
     credits: c.unlimited ? 'unlimited' : c.has_credits ? c.balance : null,
   };
-}
-function parseAntigravityUsage(b) {
-  if (!b.models || typeof b.models !== 'object' || Array.isArray(b.models)) {
-    throw new Error('Antigravity returned an unexpected model catalog');
-  }
-  const windows = [];
-  for (const [id, model] of Object.entries(b.models)) {
-    if (!model || typeof model !== 'object') continue;
-    const q = model.quotaInfo || model.quota_info;
-    if (!q || typeof q !== 'object') continue;
-    const raw = q.remainingFraction ?? q.remaining_fraction;
-    const remaining = (typeof raw === 'number' || typeof raw === 'string' && raw.trim() !== '') && isFinite(+raw) && +raw >= 0 && +raw <= 1 ? +raw : null;
-    windows.push({
-      label: model.displayName || model.display_name || id, model: id,
-      used: remaining == null ? null : (1 - remaining) * 100,
-      reset: parseTime(q.resetTime || q.reset_time),
-    });
-  }
-  if (!windows.length) throw new Error('Antigravity did not report per-model quota data');
-  windows.sort((a, c) => String(a.label).localeCompare(String(c.label)) || a.model.localeCompare(c.model));
-  // A single exhausted model does not make every other model unavailable.
-  const limited = windows.every((w) => w.used >= 100 && (!w.reset || w.reset > now()));
-  return { windows, status: limited ? 'rejected' : 'allowed', plan: '', credits: null };
 }
 async function refreshQuota(f) {
   const id = 'live:' + f.auth_index;
@@ -1325,18 +1294,18 @@ function accountName(authIndex) {
   const shared = f.email && S.files.some((x) => x !== f && x.email === f.email);
   return pv(name) + (shared ? ` · ${provName(f.provider)}` : '');
 }
-const KNOWN_PROV = ['claude', 'codex', 'openai', 'gemini', 'gemini-cli', 'vertex', 'aistudio', 'antigravity', 'xai'];
+const KNOWN_PROV = ['claude', 'codex', 'openai', 'gemini', 'gemini-cli', 'vertex', 'aistudio', 'xai'];
 function provClass(p) {
   p = String(p || '').toLowerCase();
   return KNOWN_PROV.includes(p) ? 'pv-' + p : 'pv-other';
 }
 function provName(p) {
   p = String(p || '').toLowerCase();
-  return { claude: 'Claude', codex: 'Codex', openai: 'OpenAI', gemini: 'Gemini', 'gemini-cli': 'Gemini CLI', antigravity: 'Antigravity', xai: 'xAI' }[p] || p;
+  return { claude: 'Claude', codex: 'Codex', openai: 'OpenAI', gemini: 'Gemini', 'gemini-cli': 'Gemini CLI', xai: 'xAI' }[p] || p;
 }
 function provInitials(p) {
   p = String(p || '?').toLowerCase();
-  return { claude: 'C', codex: 'OA', openai: 'OA', gemini: 'G', 'gemini-cli': 'G', vertex: 'V', antigravity: 'AG', xai: 'X' }[p] || p.slice(0, 2).toUpperCase();
+  return { claude: 'C', codex: 'OA', openai: 'OA', gemini: 'G', 'gemini-cli': 'G', vertex: 'V', xai: 'X' }[p] || p.slice(0, 2).toUpperCase();
 }
 
 // ---------------------------------------------------------------- rendering
@@ -1628,8 +1597,8 @@ function credHTML(f) {
         <div class="track"><div class="fill ${lvl}" style="width:${w.used == null ? 0 : Math.min(100, Math.max(w.used, 1.5))}%"></div></div>
         <span class="qv"><b class="num">${w.used == null ? '—' : pct(w.used)}</b> used${resetTxt ? ' · ' + resetTxt : ''}</span>${paceHTML(paceFor(key, w))}</div>`;
     }).join('');
-  } else if (['claude', 'codex', 'devin', 'antigravity'].includes(prov.toLowerCase())) {
-    quota = `<div class="q-empty">${prov.toLowerCase() === 'antigravity' ? 'No Antigravity quota reading yet. Press Refresh quota to fetch per-model usage and reset times.' : 'No quota reading yet. Press Refresh quota, or it will show up after the next request through this account.'}</div>`;
+  } else if (['claude', 'codex', 'devin'].includes(prov.toLowerCase())) {
+    quota = `<div class="q-empty">No quota reading yet. Press Refresh quota, or it will show up after the next request through this account.</div>`;
   }
   const liveErr = S.live[key] && S.live[key].error && S.live[key].errorAt > (qi.observedAt || 0) ? S.live[key].error : '';
   if (liveErr) quota += `<div class="status-msg">Quota refresh failed: ${esc(pv(liveErr))}</div>`;
@@ -1697,7 +1666,7 @@ function credHTML(f) {
   const resetBtn = (cds.length || f.unavailable || st.key === 'error')
     ? `<button class="btn sm" data-action="reset" data-key="${esc(key)}" ${busy('reset') ? 'disabled' : ''}>${busy('reset') ? 'Resetting…' : 'Clear cooldown'}</button>` : '';
   const quotaBtn = canLiveQuota(f)
-    ? `<button class="btn sm" data-action="live-quota" data-key="${esc(key)}" title="Fetch current usage from ${prov.toLowerCase() === 'antigravity' ? 'Google Antigravity' : prov.toLowerCase() === 'codex' ? 'OpenAI' : 'Anthropic'} (does not use quota)" ${busy('live') ? 'disabled' : ''}>${busy('live') ? `<span class="spin" style="display:inline-flex">${RICON}</span> Refreshing…` : `${RICON} Refresh quota`}</button>`
+    ? `<button class="btn sm" data-action="live-quota" data-key="${esc(key)}" title="Fetch current usage from ${prov.toLowerCase() === 'codex' ? 'OpenAI' : 'Anthropic'} (does not use quota)" ${busy('live') ? 'disabled' : ''}>${busy('live') ? `<span class="spin" style="display:inline-flex">${RICON}</span> Refreshing…` : `${RICON} Refresh quota`}</button>`
     : f.supports_quota
       ? `<button class="btn sm" data-action="quota" data-key="${esc(key)}" ${busy('quota') ? 'disabled' : ''}>${busy('quota') ? 'Fetching…' : 'Fetch quota'}</button>` : '';
 

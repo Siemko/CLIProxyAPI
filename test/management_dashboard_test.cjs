@@ -8,27 +8,24 @@ const vm = require('node:vm');
 const html = fs.readFileSync(path.join(__dirname, '../assets/management-custom.html'), 'utf8');
 const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((match) => match[1]);
 const script = scripts[1].replace(/\/\/ -+ boot[\s\S]*?\}\)\(\);\s*$/, `
-globalThis.dashboard = { S, canLiveQuota, parseClaudeUsage, parseCodexUsage, parseAntigravityUsage,
+globalThis.dashboard = { S, canLiveQuota, parseClaudeUsage, parseCodexUsage,
   quotaInfo, credHTML, fetchLiveQuota, refreshNewQuotas, refreshAllQuotas,
   stubRender() { renderCreds = () => {}; renderKpis = () => {}; } };
 })();`);
 const future = () => new Date(Date.now() + 7 * 86400e3).toISOString();
-const antigravity = (remaining = 0.75) => ({ models: {
-  'gemini-4-hydrogen-low': { displayName: 'Gemini 4 Hydrogen (Low)', quotaInfo: { remainingFraction: remaining, resetTime: future() } },
-} });
 const claude = (used = 17) => ({ limits: [
   { kind: 'session', group: 'session', percent: 3, resets_at: future(), scope: null },
   { kind: 'weekly_all', group: 'weekly', percent: 40, resets_at: future(), scope: null },
   { kind: 'weekly_scoped', group: 'weekly', percent: used, resets_at: future(), scope: { model: { display_name: 'Fable' } } },
 ] });
-const account = { provider: 'antigravity', auth_index: 'test', project_id: 'test-project', name: 'test.json', email: 'test@example.invalid', status: 'active' };
+const account = { provider: 'claude', auth_index: 'test', name: 'test.json', email: 'test@example.invalid', status: 'active' };
 
 function load() {
   const nodes = new Map();
   const node = () => ({ dataset: {}, style: {}, classList: { add() {}, remove() {}, toggle() {} }, addEventListener() {}, querySelectorAll() { return []; } });
   const storage = { getItem() { return null; }, setItem() {}, removeItem() {} };
   const requests = [];
-  let response = { status_code: 200, body: JSON.stringify(antigravity()) };
+  let response = { status_code: 200, body: JSON.stringify(claude()) };
   const context = vm.createContext({
     URL, Intl, Date, window: {}, localStorage: storage, sessionStorage: storage,
     matchMedia() { return { matches: false, addEventListener() {} }; },
@@ -72,58 +69,43 @@ test('new ordinary traffic does not discard or re-date the last live Fable readi
   assert.equal(fable.observedAt, at);
 });
 
-test('Antigravity reports used percentages, preserving zero remaining quota', () => {
+test('unsupported providers are not probed for live quota', async () => {
   const d = load();
-  assert.equal(d.parseAntigravityUsage(antigravity(1)).windows[0].used, 0);
-  assert.equal(d.parseAntigravityUsage(antigravity(0)).windows[0].used, 100);
-  assert.equal(d.parseAntigravityUsage(antigravity('0.5')).windows[0].used, 50);
-  for (const invalid of [null, '', ' ', false, {}, NaN, Infinity, 'NaN', -0.1, 1.1]) {
-    assert.equal(d.parseAntigravityUsage(antigravity(invalid)).windows[0].used, null);
+  d.stubRender();
+  d.S.files = ['antigravity', 'gemini', 'openai'].map((provider) => ({ ...account, provider }));
+  for (const file of d.S.files) {
+    assert.equal(d.canLiveQuota(file), false);
+    assert.equal(await d.fetchLiveQuota(file), undefined);
+    assert.doesNotMatch(d.credHTML(file), /data-action="live-quota"/);
   }
-});
-
-test('Antigravity rejects missing quota data and accepts snake-case metadata', () => {
-  const d = load();
-  for (const models of [null, [], {}, { missing: {} }]) assert.throws(() => d.parseAntigravityUsage({ models }), /Antigravity/);
-  const parsed = d.parseAntigravityUsage({ models: { a: null, b: { quota_info: { remaining_fraction: 0.4, reset_time: future() } } } });
-  assert.equal(parsed.windows.length, 1);
-  assert.equal(parsed.windows[0].label, 'b');
-  assert.equal(parsed.windows[0].used, 60);
-});
-
-test('one exhausted Antigravity model does not mark every model exhausted', () => {
-  const d = load();
-  const body = antigravity(0);
-  body.models.healthy = { quotaInfo: { remainingFraction: 1 } };
-  assert.equal(d.parseAntigravityUsage(body).status, 'allowed');
-  assert.equal(d.parseAntigravityUsage(antigravity(0)).status, 'rejected');
+  await d.refreshNewQuotas();
+  await d.refreshAllQuotas();
+  assert.equal(d.requests.length, 0);
 });
 
 test('model labels have escaped, focusable full-name/model-ID tooltips', () => {
   const d = load();
   d.S.files = [account];
-  const body = antigravity();
-  body.models['gemini-4-hydrogen-low'].displayName = '<img src=x onerror=alert(1)>';
-  d.S.live.test = { ...d.parseAntigravityUsage(body), at: Date.now() };
+  d.S.live.test = { windows: [{ label: '<img src=x onerror=alert(1)>', model: 'test-model', used: 25, reset: Date.parse(future()) }], status: 'allowed', at: Date.now() };
   const card = d.credHTML(account);
   assert.doesNotMatch(card, /<img/);
   assert.match(card, /data-tip="&lt;img/);
-  assert.match(card, /gemini-4-hydrogen-low/);
+  assert.match(card, /test-model/);
   assert.match(card, /model-quota/);
   assert.match(card, /tabindex="0"/);
   assert.match(card, /role="region"/);
-  assert.match(card, /Google Antigravity/);
+  assert.match(card, /Anthropic/);
 });
 
-test('quota requests use the selected credential and exact project, without exposing its token', async () => {
+test('quota requests use the selected credential without exposing its token', async () => {
   const d = load();
   await d.fetchLiveQuota(account);
   const request = d.requests[0].body;
   assert.equal(request.auth_index, account.auth_index);
-  assert.equal(request.method, 'POST');
-  assert.equal(request.url, 'https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels');
+  assert.equal(request.method, 'GET');
+  assert.equal(request.url, 'https://api.anthropic.com/api/oauth/usage');
   assert.equal(request.header.Authorization, 'Bearer $TOKEN$');
-  assert.deepEqual(JSON.parse(request.data), { project: account.project_id });
+  assert.equal(request.data, undefined);
   d.respond({ status_code: 403, body: { error: { message: 'Account access denied' } } });
   await assert.rejects(d.fetchLiveQuota(account), /upstream HTTP 403: Account access denied/);
 });

@@ -1,8 +1,8 @@
 # Soonest-reset-first routing
 
-Local addition, currently based on CLIProxyAPI v8.1.8 (dbe641f2).
+Local addition, currently based on CLIProxyAPI v8.1.28 (d5c7cba21).
 Originally written against v8.0.43 (30780351); re-applied on v8.0.52 through
-v8.1.8, including the quota-availability improvements.
+v8.1.28, including the quota-availability improvements.
 
 ```yaml
 routing:
@@ -84,23 +84,13 @@ rollover-only discovery and one-hour bounded quota cooldown are not adopted.
 Without a usable reset, our soft exhaustion hint is trusted for only five minutes
 rather than assuming a full five-hour window.
 
-## Antigravity variants and custom dashboard
-
-Antigravity registration exposes the account-reported low, medium, high and
-xhigh variants of known model families, including reported tiered variants.
-The exact upstream model ID is retained through normal and streaming execution;
-these are not aliases that silently select the highest-effort model. Catalog
-metadata is inherited from the known family, while provider eligibility,
-credential exclusions, aliases, prefixes and soonest-reset-first routing retain
-their existing precedence. Unknown families, unreported variants, unsupported
-effort levels and provider-disabled models are not added.
+## Custom dashboard
 
 The custom dashboard source is `assets/management-custom.html`; its installed
 copy is `~/.cli-proxy-api/static/management.html`. It supports Claude/Fable,
-Codex and Antigravity live quota readings through credential-scoped management
-API calls. These checks do not issue generation requests. Antigravity quota
-meters use Google's per-model remaining fractions and reset timestamps. Newly
-added accounts receive one initial check without repeatedly probing on each poll.
+Codex live quota readings through credential-scoped management API calls. These
+checks do not issue generation requests. Newly added supported accounts receive
+one initial check without repeatedly probing on each poll.
 
 Long model names wrap above their meters; hover or keyboard focus reveals the
 full display name and model ID. Credential cards are capped at 640px, with an
@@ -120,48 +110,18 @@ updater. Changes to the page do not require restarting the proxy; hard-refresh
 the browser after installing them. Never commit private configuration, credentials
 or browser storage with the dashboard source.
 
-## OpenCode Antigravity 429 compatibility
+## Upstream Antigravity
 
-The 2026-11-21 OpenCode investigation reproduced Google's generic HTTP 429
-`RESOURCE_EXHAUSTED` response with the actual system instructions and tool
-schemas, even with generation capped at 128 tokens. The same tool schemas with
-a short prompt succeeded, as did a neutral system instruction of the same length.
-Clearing the proxy's retained cooldown alone did not resolve the actual workload.
+As of the v8.1.28 source update, Antigravity uses the upstream implementation
+without local provider patches. The custom effort-variant registration, related
+regression tests, OpenCode namespace workaround example/test, and dashboard
+Antigravity quota integration have been removed. Generic credential rendering
+and any upstream-advertised management capabilities remain available.
 
-Changing only `tools.opencode.` to the equivalent JavaScript property access
-`tools["opencode"].` in the full system instruction made the native streaming
-request succeed. The provider's internal reason for rejecting the dotted form is
-not exposed by its generic error response. The installed configuration now uses
-the existing, opt-in Antigravity system-instruction replacement facility:
-
-```yaml
-oauth:
-  providers:
-    antigravity:
-      sensitive-words-replace:
-        'tools.opencode.': 'tools["opencode"].'
-```
-
-This changes notation only: exact tool IDs, model IDs, user messages and actual
-tool declarations are preserved. It applies only to Antigravity, does not remove
-instructions, and does not redirect models, disable cooling or enable paid-credit
-fallback. The running service hot-reloaded the rule without replacing the binary
-or restarting. This is a local compatibility workaround, not a provider default.
-
-The private configuration was backed up to
-`~/.cli-proxy-api/config.yaml.before-antigravity-opencode-namespace-20261121T130416217243Z`.
-A parsed comparison verified that this rule is the only configuration change.
-The live OpenAI-compatible streaming API then returned HTTP 200, a completed SSE
-response, and `OK` with the original 28,358-character system instruction and all
-13 tool schemas retained. That live diagnostic substituted only a short user
-turn requesting `OK`; the native capped probe retained the original user turn.
-No tools were executed. Private prompts, configuration and credentials are not
-included in the regression tests or committed source.
-
-The namespace regression covers both system-instruction field spellings, string
-and parts representations, unchanged user messages/tool declarations/model IDs,
-and idempotence. It passed 10 race-detector runs. The server compile check,
-`go vet` for executor helpers and all 10 dashboard checks also passed.
+This source update does not deploy the binary or dashboard, restart the service,
+or edit private runtime configuration. Any previously installed compatibility
+rules remain until explicitly removed during a separate deployment. The older
+deployment and validation records below describe those historical builds.
 
 ## Local installation
 
@@ -239,7 +199,7 @@ The previous 2026-11-04 improvements were deployed as
 The pre-upgrade binary is preserved as
 `~/.local/bin/cli-proxy-api-reset-first.before-quota-improvements-20261104-160635-543514`.
 
-Source: `~/Projects/CLIProxyAPI`, branch `soonest-reset-first-v8.1.8`
+Installed build source: `~/Projects/CLIProxyAPI`, branch `soonest-reset-first-v8.1.8`
 (the routing addition and subsequent improvements on top of the upstream tag;
 the v8.0.43 version is on branch `soonest-reset-first`).
 The previous binary is kept as `~/.local/bin/cli-proxy-api-reset-first.v8.0.43`.
@@ -255,8 +215,8 @@ Fork: [Siemko/CLIProxyAPI](https://github.com/Siemko/CLIProxyAPI).
 
 - `origin`: `git@github.com:Siemko/CLIProxyAPI.git` (personal fork, push destination).
 - `upstream`: `https://github.com/router-for-me/CLIProxyAPI.git` (original project).
-- Current custom branch: `soonest-reset-first-v8.1.8`.
-- Previous custom branch: `soonest-reset-first-v8.0.80`, preserved unchanged,
+- Current custom branch: `soonest-reset-first-v8.1.28`.
+- Previous custom branch: `soonest-reset-first-v8.1.8`, preserved unchanged,
   tracking its counterpart on `origin`. Older custom branches are also preserved.
 - Keep runtime configuration, client keys and OAuth credentials outside this
   repository. Publish source, tests and this operational guide only.
@@ -273,7 +233,7 @@ To move to a newer upstream tag:
 ```sh
 git fetch upstream --tags
 git switch -c soonest-reset-first-vX.Y.Z vX.Y.Z
-git cherry-pick v8.1.8..soonest-reset-first-v8.1.8
+git cherry-pick v8.1.28..soonest-reset-first-v8.1.28
 git push -u origin HEAD
 ```
 
@@ -297,6 +257,17 @@ The pre-activation configuration is backed up at
 `~/.cli-proxy-api/config.yaml.before-soonest-reset-first-20261026`.
 
 ## Validation
+
+2026-12-16 v8.1.28 source update (327 upstream commits after v8.1.8): replayed
+the custom history onto the latest stable upstream tag. The old disabled-model
+skip conflicted with upstream's catalog denial handling; upstream's implementation
+was retained. All remaining local Antigravity support was then removed at the
+user's request, including the custom dashboard integration. Antigravity provider
+source and tests now match the upstream tag.
+
+The server builds with Go 1.26.12 and all 8 dashboard checks pass, including a
+check that unsupported providers receive no custom live-quota probes. No runtime
+configuration, installed binary, installed dashboard, or service was changed.
 
 2026-11-27 v8.1.8 upgrade (319 upstream commits after v8.0.80): all custom
 commits applied; one conflict in `sdk/auth/antigravity_models.go`, where the
